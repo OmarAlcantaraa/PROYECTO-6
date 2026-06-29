@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RE-EVOLUTION 20: FUN SURVIVAL</title>
+
+<style>
+
+:root{
+    --panel:rgba(0,0,0,.65);
+    --green:#00ff99;
+    --red:#ff5252;
+}
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    overflow:hidden;
+    background:#000;
+    font-family:Arial, Helvetica, sans-serif;
+    touch-action:none;
+}
+
+/* UI */
+
+#ui{
+    position:absolute;
+    width:100%;
+    height:100%;
+    pointer-events:none;
+    color:white;
+}
+
+.panel{
+    position:absolute;
+    background:var(--panel);
+    border-radius:15px;
+    padding:10px;
+    border:2px solid #333;
+    backdrop-filter:blur(5px);
+}
+
+#hud{
+    top:10px;
+    left:10px;
+    width:190px;
+}
+
+#inventory{
+    top:10px;
+    right:10px;
+    width:190px;
+}
+
+#objective{
+    top:110px;
+    left:10px;
+    width:190px;
+}
+
+#message{
+    bottom:140px;
+    left:10px;
+    width:220px;
+}
+
+#controls{
+    bottom:15px;
+    left:50%;
+    transform:translateX(-50%);
+    width:280px;
+    text-align:center;
+    pointer-events:auto;
+}
+
+.label{
+    color:#999;
+    font-size:12px;
+    text-transform:uppercase;
+    margin-bottom:8px;
+}
+
+.big{
+    font-size:24px;
+    font-weight:bold;
+}
+
+.timer{
+    color:var(--red);
+    font-size:30px;
+    margin-top:5px;
+}
+
+.row{
+    display:flex;
+    justify-content:space-between;
+    margin:6px 0;
+}
+
+/* BOTONES */
+
+.mobile-btn{
+    position:absolute;
+    width:65px;
+    height:65px;
+    border:none;
+    border-radius:50%;
+    background:rgba(255,255,255,.18);
+    color:white;
+    font-size:24px;
+    pointer-events:auto;
+}
+
+#up{ bottom:130px; left:90px; }
+#down{ bottom:20px; left:90px; }
+#left{ bottom:75px; left:20px; }
+#right{ bottom:75px; left:160px; }
+
+#attack{
+    right:25px;
+    bottom:60px;
+    width:90px;
+    height:90px;
+    background:rgba(255,0,0,.45);
+    font-size:18px;
+    font-weight:bold;
+}
+
+@media (min-width:900px){
+    .mobile-btn{
+        opacity:.45;
+    }
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+
+    <div id="hud" class="panel">
+        <div class="label">Nivel</div>
+        <div class="big">ERA <span id="lvl">1</span>/20</div>
+        <div class="timer" id="timer">00:45</div>
+    </div>
+
+    <div id="inventory" class="panel">
+        <div class="label">Mochila</div>
+        <div class="row">
+            <span>🍖 Carne</span>
+            <span id="food">0</span>
+        </div>
+
+        <div class="row">
+            <span>⭐ Puntos</span>
+            <span id="score">0</span>
+        </div>
+    </div>
+
+    <div id="objective" class="panel">
+        <div class="label">Objetivo</div>
+        <div class="big">
+            Cazar: <span id="goal">5</span>
+        </div>
+
+        <div>
+            Faltan: <span id="leftGoal">5</span>
+        </div>
+    </div>
+
+    <div id="message" class="panel">
+        <div class="label">Mensaje</div>
+
+        <div id="msg" style="color:var(--green);font-weight:bold;">
+            ¡Atrapa animales!
+        </div>
+    </div>
+
+    <div id="controls" class="panel">
+        🎮 Laptop: Flechas + Espacio<br>
+        📱 Celular: Botones táctiles
+    </div>
+
+</div>
+
+<!-- BOTONES -->
+
+<button class="mobile-btn" id="up">▲</button>
+<button class="mobile-btn" id="down">▼</button>
+<button class="mobile-btn" id="left">◀</button>
+<button class="mobile-btn" id="right">▶</button>
+<button class="mobile-btn" id="attack">ATAQUE</button>
+
+<script type="module">
+
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+////////////////////////////
+// VARIABLES
+////////////////////////////
+
+let level = 0;
+let food = 0;
+let score = 0;
+let progress = 0;
+let timer = 45;
+let interval;
+
+const enemies = [];
+const keys = {};
+
+////////////////////////////
+// ESCENA
+////////////////////////////
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+
+const camera = new THREE.PerspectiveCamera(
+    60,
+    window.innerWidth/window.innerHeight,
+    0.1,
+    1000
+);
+
+const renderer = new THREE.WebGLRenderer({
+    antialias:true
+});
+
+renderer.setSize(
+    window.innerWidth,
+    window.innerHeight
+);
+
+renderer.shadowMap.enabled = true;
+
+document.body.appendChild(renderer.domElement);
+
+////////////////////////////
+// LUCES
+////////////////////////////
+
+const sun = new THREE.DirectionalLight(
+    0xffffff,
+    1.4
+);
+
+sun.position.set(20,30,10);
+sun.castShadow = true;
+
+scene.add(sun);
+
+scene.add(
+    new THREE.AmbientLight(0xffffff,.7)
+);
+
+////////////////////////////
+// PISO
+////////////////////////////
+
+const floor = new THREE.Mesh(
+
+    new THREE.PlaneGeometry(250,250),
+
+    new THREE.MeshStandardMaterial({
+        color:0x3fa34d
+    })
+
+);
+
+floor.rotation.x = -Math.PI/2;
+floor.receiveShadow = true;
+
+scene.add(floor);
+
+////////////////////////////
+// JUGADOR
+////////////////////////////
+
+const player = new THREE.Group();
+
+const body = new THREE.Mesh(
+
+    new THREE.CylinderGeometry(
+        0.5,
+        0.5,
+        2,
+        12
+    ),
+
+    new THREE.MeshStandardMaterial({
+        color:0x2196f3
+    })
+
+);
+
+body.position.y = 1;
+
+const head = new THREE.Mesh(
+
+    new THREE.SphereGeometry(.35,16,16),
+
+    new THREE.MeshStandardMaterial({
+        color:0xffd7b5
+    })
+
+);
+
+head.position.y = 2;
+
+player.add(body);
+player.add(head);
+
+scene.add(player);
+
+////////////////////////////
+// ÁRBOLES
+////////////////////////////
+
+for(let i=0;i<80;i++){
+
+    const tree = new THREE.Group();
+
+    const trunk = new THREE.Mesh(
+
+        new THREE.CylinderGeometry(.2,.3,1),
+
+        new THREE.MeshStandardMaterial({
+            color:0x6d4c41
+        })
+
+    );
+
+    trunk.position.y = .5;
+
+    const leaves = new THREE.Mesh(
+
+        new THREE.ConeGeometry(1.1,2,8),
+
+        new THREE.MeshStandardMaterial({
+            color:0x2ecc71
+        })
+
+    );
+
+    leaves.position.y = 2;
+
+    tree.add(trunk);
+    tree.add(leaves);
+
+    tree.position.set(
+        Math.random()*180-90,
+        0,
+        Math.random()*180-90
+    );
+
+    scene.add(tree);
+}
+
+////////////////////////////
+// CREAR ANIMALES
+////////////////////////////
+
+function spawnAnimals(){
+
+    enemies.forEach(enemy=>{
+        scene.remove(enemy.mesh);
+    });
+
+    enemies.length = 0;
+
+    const amount = 5 + level * 2;
+
+    for(let i=0;i<amount+4;i++){
+
+        const animal = new THREE.Group();
+
+        const colors = [
+            0xff7043,
+            0xffeb3b,
+            0xff9800,
+            0x8bc34a
+        ];
+
+        const body = new THREE.Mesh(
+
+            new THREE.BoxGeometry(1,.7,1.5),
+
+            new THREE.MeshStandardMaterial({
+                color:colors[
+                    Math.floor(Math.random()*4)
+                ]
+            })
+
+        );
+
+        const head = new THREE.Mesh(
+
+            new THREE.BoxGeometry(.6,.5,.5),
+
+            new THREE.MeshStandardMaterial({
+                color:0xffffff
+            })
+
+        );
+
+        head.position.z = .8;
+        head.position.y = .1;
+
+        animal.add(body);
+        animal.add(head);
+
+        animal.position.set(
+            Math.random()*80-40,
+            .4,
+            Math.random()*80-40
+        );
+
+        scene.add(animal);
+
+        enemies.push({
+            mesh:animal,
+            speed:0.02 + Math.random()*0.02
+        });
+    }
+
+    updateUI();
+}
+
+////////////////////////////
+// MOVER ANIMALES
+////////////////////////////
+
+function moveAnimals(){
+
+    enemies.forEach(enemy=>{
+
+        enemy.mesh.position.x +=
+            Math.sin(
+                Date.now()*0.001 +
+                enemy.mesh.position.z
+            ) * enemy.speed;
+
+        enemy.mesh.position.z +=
+            Math.cos(
+                Date.now()*0.001 +
+                enemy.mesh.position.x
+            ) * enemy.speed;
+
+        enemy.mesh.rotation.y += 0.02;
+
+    });
+}
+
+////////////////////////////
+// ATAQUE
+////////////////////////////
+
+function attack(){
+
+    for(let i=enemies.length-1;i>=0;i--){
+
+        const enemy = enemies[i];
+
+        const dist =
+            player.position.distanceTo(
+                enemy.mesh.position
+            );
+
+        if(dist < 3){
+
+            food++;
+            score += 10;
+            progress++;
+
+            scene.remove(enemy.mesh);
+            enemies.splice(i,1);
+
+            document.getElementById("msg")
+            .innerText = "¡Animal atrapado!";
+
+            const target = 5 + level*2;
+
+            if(progress >= target){
+                nextLevel();
+            }
+
+            updateUI();
+        }
+    }
+}
+
+////////////////////////////
+// SIGUIENTE NIVEL
+////////////////////////////
+
+function nextLevel(){
+
+    level++;
+    progress = 0;
+
+    document.getElementById("msg")
+    .innerText = "🎉 ¡NIVEL COMPLETADO!";
+
+    clearInterval(interval);
+
+    setTimeout(()=>{
+
+        spawnAnimals();
+        startTimer();
+
+    },2000);
+}
+
+////////////////////////////
+// TIMER
+////////////////////////////
+
+function startTimer(){
+
+    clearInterval(interval);
+
+    timer = 45;
+
+    document.getElementById("timer")
+    .innerText = "00:45";
+
+    interval = setInterval(()=>{
+
+        timer--;
+
+        document.getElementById("timer")
+        .innerText =
+        `00:${timer<10?'0'+timer:timer}`;
+
+        if(timer <= 0){
+
+            clearInterval(interval);
+
+            document.getElementById("msg")
+            .innerText =
+            "⏰ ¡Tiempo terminado!";
+
+            progress = 0;
+
+            setTimeout(()=>{
+
+                spawnAnimals();
+                startTimer();
+
+            },2000);
+        }
+
+    },1000);
+}
+
+////////////////////////////
+// UI
+////////////////////////////
+
+function updateUI(){
+
+    const goal = 5 + level*2;
+
+    document.getElementById("lvl")
+    .innerText = level + 1;
+
+    document.getElementById("food")
+    .innerText = food;
+
+    document.getElementById("score")
+    .innerText = score;
+
+    document.getElementById("goal")
+    .innerText = goal;
+
+    document.getElementById("leftGoal")
+    .innerText = goal - progress;
+}
+
+////////////////////////////
+// CONTROLES PC
+////////////////////////////
+
+window.addEventListener("keydown",(e)=>{
+
+    keys[e.code] = true;
+
+    if(e.code === "Space"){
+        attack();
+    }
+});
+
+window.addEventListener("keyup",(e)=>{
+    keys[e.code] = false;
+});
+
+////////////////////////////
+// CONTROLES MÓVIL
+////////////////////////////
+
+function mobilePress(button,key){
+
+    button.addEventListener(
+        "touchstart",
+        (e)=>{
+            e.preventDefault();
+            keys[key] = true;
+        }
+    );
+
+    button.addEventListener(
+        "touchend",
+        (e)=>{
+            e.preventDefault();
+            keys[key] = false;
+        }
+    );
+}
+
+mobilePress(
+    document.getElementById("up"),
+    "ArrowUp"
+);
+
+mobilePress(
+    document.getElementById("down"),
+    "ArrowDown"
+);
+
+mobilePress(
+    document.getElementById("left"),
+    "ArrowLeft"
+);
+
+mobilePress(
+    document.getElementById("right"),
+    "ArrowRight"
+);
+
+document.getElementById("attack")
+.addEventListener("touchstart",(e)=>{
+    e.preventDefault();
+    attack();
+});
+
+document.getElementById("attack")
+.addEventListener("click",attack);
+
+////////////////////////////
+// ANIMACIÓN
+////////////////////////////
+
+camera.position.set(0,12,12);
+
+function animate(){
+
+    requestAnimationFrame(animate);
+
+    const speed = .22;
+
+    if(keys["ArrowUp"]){
+
+        player.position.z -= speed;
+        player.rotation.y = Math.PI;
+    }
+
+    if(keys["ArrowDown"]){
+
+        player.position.z += speed;
+        player.rotation.y = 0;
+    }
+
+    if(keys["ArrowLeft"]){
+
+        player.position.x -= speed;
+        player.rotation.y = -Math.PI/2;
+    }
+
+    if(keys["ArrowRight"]){
+
+        player.position.x += speed;
+        player.rotation.y = Math.PI/2;
+    }
+
+    moveAnimals();
+
+    camera.position.lerp(
+
+        new THREE.Vector3(
+            player.position.x,
+            12,
+            player.position.z + 12
+        ),
+
+        .05
+    );
+
+    camera.lookAt(player.position);
+
+    renderer.render(scene,camera);
+}
+
+////////////////////////////
+// RESPONSIVE
+////////////////////////////
+
+window.addEventListener("resize",()=>{
+
+    camera.aspect =
+        window.innerWidth /
+        window.innerHeight;
+
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+    );
+});
+
+////////////////////////////
+// INICIAR
+////////////////////////////
+
+spawnAnimals();
+startTimer();
+animate();
+
+</script>
+
+</body>
+</html>
